@@ -28,11 +28,14 @@ export interface UserInfo {
   userId: number;
   username: string;
   realName: string;
+  gender?: number;
   phone?: string;
   email?: string;
   employeeNo?: string;
   departmentId?: number;
   avatarUrl?: string;
+  status?: number;
+  roleIds?: number[];
   tokenName?: string;
   tokenValue?: string;
   roles: RoleCode[];
@@ -297,6 +300,38 @@ export interface KnowledgeDoc {
   chunkCount: number;
   description?: string;
   createTime: string;
+}
+
+export interface KnowledgeIndexResult {
+  docId: number;
+  fileId: number;
+  success: boolean;
+  chunkCount: number;
+  vectorIds: string[];
+  errorMessage?: string;
+}
+
+export interface DictType {
+  id: number;
+  dictName: string;
+  dictCode: string;
+  description?: string;
+  status: number;
+  createTime?: string;
+  updateTime?: string;
+}
+
+export interface DictData {
+  id: number;
+  dictTypeId: number;
+  dictCode: string;
+  dictLabel: string;
+  dictValue: string;
+  sortOrder: number;
+  remark?: string;
+  status: number;
+  createTime?: string;
+  updateTime?: string;
 }
 
 export interface ChatAnswer {

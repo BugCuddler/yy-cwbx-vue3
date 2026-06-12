@@ -21,3 +21,7 @@ export function canSubmitReimbursement(status: number) {
 export function canWithdrawReimbursement(status: number) {
   return status === 1;
 }
+
+export function canDeleteReimbursement(status: number) {
+  return [0, 5, 6, 7].includes(status);
+}

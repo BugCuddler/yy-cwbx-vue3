@@ -40,7 +40,11 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const result = await authApi.login({ username, password });
       persist(result);
-      return result;
+      try {
+        return await refreshUser();
+      } catch {
+        return result;
+      }
     } finally {
       loading.value = false;
     }

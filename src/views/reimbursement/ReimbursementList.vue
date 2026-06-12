@@ -46,7 +46,7 @@
               <el-button v-if="canEditReimbursement(row.status)" link type="primary" @click="router.push(`/reimbursements/${row.id}`)">编辑</el-button>
               <el-button v-if="canSubmitReimbursement(row.status)" link type="success" @click="submit(row.id)">提交</el-button>
               <el-button v-if="canWithdrawReimbursement(row.status)" link type="warning" @click="withdraw(row.id)">撤回</el-button>
-              <el-button v-if="canEditReimbursement(row.status)" link type="danger" @click="remove(row.id)">删除</el-button>
+              <el-button v-if="canDeleteReimbursement(row.status)" link type="danger" @click="remove(row.id)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -78,7 +78,7 @@ import { useAuthStore } from '@/stores/auth';
 import type { PageResult, Reimbursement } from '@/types';
 import { reimbursementStatuses } from '@/utils/constants';
 import { date, money } from '@/utils/format';
-import { canEditReimbursement, canSubmitReimbursement, canWithdrawReimbursement } from '@/utils/permission';
+import { canDeleteReimbursement, canEditReimbursement, canSubmitReimbursement, canWithdrawReimbursement } from '@/utils/permission';
 
 const router = useRouter();
 const auth = useAuthStore();

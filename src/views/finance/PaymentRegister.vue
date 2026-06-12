@@ -29,7 +29,9 @@
             <el-table :data="records.result">
               <el-table-column prop="paymentNo" label="付款单号" min-width="170" />
               <el-table-column prop="reimbursementId" label="报销单ID" width="110" />
-              <el-table-column prop="paymentMethod" label="方式" width="120" />
+              <el-table-column label="方式" width="120">
+                <template #default="{ row }">{{ paymentMethodLabel(row.paymentMethod) }}</template>
+              </el-table-column>
               <el-table-column label="金额" width="140">
                 <template #default="{ row }">{{ money(row.paymentAmount) }}</template>
               </el-table-column>
@@ -51,11 +53,19 @@
           </el-form-item>
           <el-form-item label="付款方式" required>
             <el-select v-model="form.paymentMethod" style="width: 100%">
-              <el-option v-for="method in paymentMethods" :key="method" :label="method" :value="method" />
+              <el-option v-for="method in paymentMethodOptions" :key="method.dictValue" :label="method.dictLabel" :value="method.dictValue" />
             </el-select>
           </el-form-item>
           <el-form-item label="付款账户" required>
             <el-input v-model="form.payerAccount" placeholder="企业付款账户" />
+          </el-form-item>
+          <el-form-item label="员工收款账户" required>
+            <el-select v-model="form.paymentAccountId" style="width: 100%" @change="syncPayeeAccount">
+              <el-option v-for="account in defaultAccounts" :key="account.id" :label="account.label" :value="account.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="收款账户快照" required>
+            <el-input v-model="form.payeeAccountSnapshot" placeholder="收款人 / 银行或方式 / 尾号" />
           </el-form-item>
           <el-form-item label="付款时间">
             <el-date-picker v-model="form.paymentTime" value-format="YYYY-MM-DD HH:mm:ss" type="datetime" style="width: 100%" />
@@ -78,11 +88,11 @@ import { onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import dayjs from 'dayjs';
 import { RefreshCw, WalletCards } from 'lucide-vue-next';
-import { financeApi } from '@/api/services';
+import { financeApi, systemApi } from '@/api/services';
 import FileUploadBox from '@/components/FileUploadBox.vue';
 import { useAuthStore } from '@/stores/auth';
-import type { Attachment, PageResult, PaymentDetail, PaymentRecord, Reimbursement } from '@/types';
-import { paymentMethods } from '@/utils/constants';
+import type { Attachment, DictData, PageResult, PaymentDetail, PaymentRecord, Reimbursement } from '@/types';
+import { defaultAccounts } from '@/utils/constants';
 import { money } from '@/utils/format';
 
 const auth = useAuthStore();
@@ -91,12 +101,13 @@ const loading = ref(false);
 const drawer = ref(false);
 const detail = ref<PaymentDetail>();
 const voucherFiles = ref<Attachment[]>([]);
+const paymentMethodOptions = ref<DictData[]>([]);
 const todo = reactive<PageResult<Reimbursement>>({ pageNo: 1, pageSize: 10, total: 0, totalPages: 0, result: [] });
 const records = reactive<PageResult<PaymentRecord>>({ pageNo: 1, pageSize: 10, total: 0, totalPages: 0, result: [] });
 const form = reactive({
   reimbursementId: 0,
   paymentAmount: 0,
-  paymentMethod: '企业网银',
+  paymentMethod: 'bank_transfer',
   payerAccount: '远程科技有限公司 / 6222 **** 9000',
   paymentAccountId: 0,
   payeeAccountSnapshot: '',
@@ -104,6 +115,21 @@ const form = reactive({
   paymentTime: dayjs().format('YYYY-MM-DD HH:mm:ss'),
   remark: '',
 });
+
+function syncPayeeAccount() {
+  form.payeeAccountSnapshot = defaultAccounts.find((item) => item.id === form.paymentAccountId)?.label ?? form.payeeAccountSnapshot;
+}
+
+function paymentMethodLabel(value: string) {
+  return paymentMethodOptions.value.find((item) => item.dictValue === value)?.dictLabel ?? value;
+}
+
+async function loadPaymentMethods() {
+  paymentMethodOptions.value = await systemApi.dictData('payment_method', 1);
+  if (!paymentMethodOptions.value.find((item) => item.dictValue === form.paymentMethod)) {
+    form.paymentMethod = paymentMethodOptions.value[0]?.dictValue ?? 'bank_transfer';
+  }
+}
 
 async function load() {
   loading.value = true;
@@ -121,8 +147,9 @@ async function open(id: number) {
   Object.assign(form, {
     reimbursementId: detail.value.reimbursement.id,
     paymentAmount: detail.value.reimbursement.totalAmount,
-    paymentAccountId: detail.value.reimbursement.paymentAccountId,
-    payeeAccountSnapshot: detail.value.reimbursement.payeeAccountSnapshot,
+    paymentMethod: paymentMethodOptions.value[0]?.dictValue ?? form.paymentMethod,
+    paymentAccountId: detail.value.reimbursement.paymentAccountId ?? defaultAccounts[0].id,
+    payeeAccountSnapshot: detail.value.reimbursement.payeeAccountSnapshot ?? defaultAccounts[0].label,
     paymentVoucherId: 0,
     paymentTime: dayjs().format('YYYY-MM-DD HH:mm:ss'),
     remark: '',
@@ -135,6 +162,10 @@ async function register() {
     ElMessage.warning('请上传付款凭证');
     return;
   }
+  if (!form.paymentAccountId || !form.payeeAccountSnapshot) {
+    ElMessage.warning('请补全员工收款账户');
+    return;
+  }
   form.paymentVoucherId = voucherFiles.value[0].id;
   await ElMessageBox.confirm('确认付款信息无误并登记？', '付款登记');
   await financeApi.registerPayment({ ...form }, auth.user ?? undefined);
@@ -145,7 +176,10 @@ async function register() {
 }
 
 watch(activeTab, load);
-onMounted(load);
+onMounted(async () => {
+  await loadPaymentMethods();
+  await load();
+});
 </script>
 
 <style scoped>

@@ -59,7 +59,7 @@
           <el-tab-pane label="知识库" name="knowledge">
             <div class="ai-tab-grid">
               <div>
-                <FileUploadBox v-model="policyFiles" business-type="policy" />
+                <FileUploadBox v-model="policyFiles" business-type="policy" @uploaded="syncPolicyFiles" />
                 <el-form label-position="top" class="knowledge-form">
                   <el-form-item label="制度分类">
                     <el-input v-model="knowledgeForm.category" placeholder="如：差旅制度、费用制度、付款制度" />
@@ -67,7 +67,9 @@
                   <el-form-item label="说明">
                     <el-input v-model="knowledgeForm.description" type="textarea" :rows="3" />
                   </el-form-item>
-                  <el-button type="primary" :icon="DatabaseZap" :disabled="policyFiles.length === 0" @click="indexPolicy">解析并生成向量知识库</el-button>
+                  <el-button type="primary" :icon="DatabaseZap" :loading="indexing" :disabled="policyFiles.length === 0" @click="indexPolicy">
+                    解析并生成向量知识库
+                  </el-button>
                 </el-form>
               </div>
               <div>
@@ -77,7 +79,15 @@
                   <el-table-column prop="chunkCount" label="分片" width="80" />
                   <el-table-column label="状态" width="130">
                     <template #default="{ row }">
-                      <el-tag :type="row.vectorStatus === 2 ? 'success' : 'warning'">{{ row.vectorStatus === 2 ? '已向量化' : '处理中' }}</el-tag>
+                      <el-tag :type="row.vectorStatus === 2 ? 'success' : row.vectorStatus === 3 ? 'danger' : 'warning'">
+                        {{ row.vectorStatus === 2 ? '已向量化' : row.vectorStatus === 3 ? '失败' : '待向量化' }}
+                      </el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="description" label="说明" min-width="180" show-overflow-tooltip />
+                  <el-table-column width="100" fixed="right">
+                    <template #default="{ row }">
+                      <el-button link type="primary" :disabled="indexing || row.vectorStatus === 2" @click="indexOne(row.fileId ?? row.id)">向量化</el-button>
                     </template>
                   </el-table-column>
                 </el-table>
@@ -108,6 +118,7 @@ const receiptFiles = ref<Attachment[]>([]);
 const policyFiles = ref<Attachment[]>([]);
 const ocrResults = ref<OcrRecord[]>([]);
 const docs = ref<KnowledgeDoc[]>([]);
+const indexing = ref(false);
 const question = ref('住宿费超过500元还能报销吗？');
 const messages = ref<Array<{ id: number; role: 'user' | 'assistant'; content: string; sources?: ChatAnswer['matchedChunks'] }>>([
   { id: 1, role: 'assistant', content: '我可以基于企业制度回答报销问题，也可以解释 AI 识别和审批建议。' },
@@ -127,7 +138,20 @@ async function recognize() {
 }
 
 async function createDraft() {
-  const result = await aiApi.autoFill({ attachmentIds: receiptFiles.value.map((item) => item.id) }, auth.user ?? undefined);
+  if (!auth.user?.departmentId) {
+    await auth.refreshUser();
+  }
+  if (!auth.user?.departmentId) {
+    ElMessage.warning('当前用户缺少部门ID，请先在系统配置中维护所属部门');
+    return;
+  }
+  const result = await aiApi.autoFill(
+    {
+      attachmentIds: receiptFiles.value.map((item) => item.id),
+      departmentId: auth.user?.departmentId,
+    },
+    auth.user ?? undefined,
+  );
   const reimbursement = result.reimbursement;
   const id = await reimbursementApi.saveDraft(
     {
@@ -138,7 +162,7 @@ async function createDraft() {
       expenseDate: reimbursement.expenseDate,
       reason: reimbursement.reason,
       aiFillFlag: 1,
-      details: reimbursement.items.map((item) => ({ ...item, aiSourceFlag: 1 })),
+      details: (reimbursement.items ?? []).map((item) => ({ ...item, aiSourceFlag: 1 })),
     },
     auth.user ?? undefined,
   );
@@ -159,12 +183,83 @@ async function loadDocs() {
   docs.value = await aiApi.docs();
 }
 
+function toKnowledgeDoc(file: Attachment): KnowledgeDoc {
+  return {
+    id: file.id,
+    docName: file.originalName,
+    docType: file.fileSuffix,
+    sourceType: 'policy',
+    category: knowledgeForm.category,
+    fileId: file.id,
+    uploadUserId: file.uploaderId,
+    parseStatus: 1,
+    vectorStatus: 1,
+    chunkCount: 0,
+    description: knowledgeForm.description,
+    createTime: file.createTime,
+  };
+}
+
+function upsertDoc(file: Attachment) {
+  const index = docs.value.findIndex((item) => (item.fileId ?? item.id) === file.id);
+  if (index >= 0) {
+    docs.value[index] = { ...docs.value[index], category: docs.value[index].category || knowledgeForm.category };
+    return;
+  }
+  docs.value = [toKnowledgeDoc(file), ...docs.value];
+}
+
+function syncPolicyFiles(files: Attachment[]) {
+  files.forEach(upsertDoc);
+}
+
+async function indexOne(fileId: number) {
+  if (!fileId) return;
+  indexing.value = true;
+  const rowIndex = docs.value.findIndex((item) => (item.fileId ?? item.id) === fileId);
+  if (rowIndex >= 0) {
+    docs.value[rowIndex] = { ...docs.value[rowIndex], category: knowledgeForm.category, vectorStatus: 1, description: '正在解析、切片并写入向量库...' };
+  }
+  try {
+    const result = await aiApi.index(fileId, knowledgeForm.category, knowledgeForm.description, auth.user ?? undefined);
+    if (rowIndex >= 0) {
+      docs.value[rowIndex] = {
+        ...docs.value[rowIndex],
+        id: result.docId ?? docs.value[rowIndex].id,
+        fileId: result.fileId,
+        parseStatus: result.success ? 2 : 3,
+        vectorStatus: result.success ? 2 : 3,
+        chunkCount: result.chunkCount,
+        description: result.success ? `已生成 ${result.chunkCount} 个知识分片` : result.errorMessage || '向量化失败',
+      };
+    }
+    if (!result.success) {
+      ElMessage.error(result.errorMessage || '制度向量化失败');
+      return;
+    }
+    ElMessage.success(`制度解析完成，生成 ${result.chunkCount} 个知识分片`);
+  } finally {
+    indexing.value = false;
+  }
+}
+
 async function indexPolicy() {
-  const file = policyFiles.value[0];
-  if (!file) return;
-  const result = await aiApi.index(file.id, knowledgeForm.category, knowledgeForm.description, auth.user ?? undefined);
-  ElMessage.success(`制度解析完成，生成 ${result.chunkCount} 个知识分片`);
-  await loadDocs();
+  const files = policyFiles.value.length ? policyFiles.value : docs.value.filter((item) => item.vectorStatus !== 2).map((item) => ({
+    id: item.fileId ?? item.id,
+    originalName: item.docName,
+    fileSuffix: item.docType,
+    fileType: item.docType,
+    fileName: item.docName,
+    fileSize: 0,
+    uploaderId: item.uploadUserId,
+    status: 1,
+    createTime: item.createTime,
+  })) as Attachment[];
+  if (!files.length) return;
+  for (const file of files) {
+    upsertDoc(file);
+    await indexOne(file.id);
+  }
 }
 
 onMounted(loadDocs);

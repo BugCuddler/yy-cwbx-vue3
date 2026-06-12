@@ -47,29 +47,12 @@ const auth = useAuthStore();
 
 async function handleChange(uploadFile: UploadFile) {
   if (!uploadFile.raw) return;
-  const result = (await ossApi.upload(uploadFile.raw, props.businessId, props.businessType, auth.user ?? undefined)) as {
-    fileId?: number;
-    id?: number;
-    originalName: string;
-    fileName: string;
-    fileUrl?: string;
-    fileType: string;
-    fileSize: number;
-    fileSuffix: string;
-  };
+  const result = await ossApi.upload(uploadFile.raw, props.businessId, props.businessType, auth.user ?? undefined);
   const attachment = {
-    id: result.fileId ?? result.id,
-    businessId: props.businessId,
-    businessType: props.businessType,
-    uploaderId: auth.user?.userId ?? 0,
-    originalName: result.originalName,
-    fileName: result.fileName,
-    fileUrl: result.fileUrl,
-    fileType: result.fileType,
-    fileSize: result.fileSize,
-    fileSuffix: result.fileSuffix,
-    status: 1,
-    createTime: new Date().toISOString(),
+    ...result,
+    businessId: result.businessId ?? props.businessId,
+    businessType: result.businessType ?? props.businessType,
+    uploaderId: result.uploaderId || auth.user?.userId || 0,
   } as Attachment;
   files.value = [attachment, ...files.value];
   emit('uploaded', files.value);

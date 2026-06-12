@@ -6,7 +6,7 @@
           <h2 class="panel-title"><ClipboardCheck :size="18" /> 我的审批任务</h2>
           <p class="panel-subtitle">审批人可查看 AI 建议，但通过或驳回必须人工确认</p>
         </div>
-        <el-button :icon="RefreshCw" @click="load">刷新</el-button>
+        <el-button :icon="RefreshCw" :loading="refreshing" @click="load()">刷新</el-button>
       </div>
       <div class="panel-body">
         <div class="toolbar">
@@ -108,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { onMounted, onUnmounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { CheckCircle2, ClipboardCheck, History, MessageSquareText, RefreshCw, XCircle } from 'lucide-vue-next';
 import { approvalApi } from '@/api/services';
@@ -121,19 +121,23 @@ import { date, datetime, money } from '@/utils/format';
 
 const auth = useAuthStore();
 const loading = ref(false);
+const refreshing = ref(false);
 const drawer = ref(false);
 const detail = ref<ApprovalTaskDetail>();
 const opinion = ref('');
 const query = reactive({ pageNo: 1, pageSize: 10, taskStatus: 0 as number | undefined });
 const page = reactive<PageResult<ApprovalTask>>({ pageNo: 1, pageSize: 10, total: 0, totalPages: 0, result: [] });
+let refreshTimer: number | undefined;
 
-async function load() {
-  loading.value = true;
+async function load(showLoading = true) {
+  if (showLoading) loading.value = true;
+  else refreshing.value = true;
   try {
     const result = await approvalApi.page(query, auth.user ?? undefined);
     Object.assign(page, result);
   } finally {
-    loading.value = false;
+    if (showLoading) loading.value = false;
+    else refreshing.value = false;
   }
 }
 
@@ -149,7 +153,7 @@ async function pass() {
   await approvalApi.pass({ taskId: detail.value.task.id, approvalOpinion: opinion.value, aiSuggestionId: detail.value.approvalSuggestRecordList[0]?.id }, auth.user ?? undefined);
   ElMessage.success('审批已通过');
   drawer.value = false;
-  await load();
+  await load(false);
 }
 
 async function reject() {
@@ -158,10 +162,19 @@ async function reject() {
   await approvalApi.reject({ taskId: detail.value.task.id, approvalOpinion: opinion.value, aiSuggestionId: detail.value.approvalSuggestRecordList[0]?.id }, auth.user ?? undefined);
   ElMessage.success('已驳回');
   drawer.value = false;
-  await load();
+  await load(false);
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  refreshTimer = window.setInterval(() => {
+    void load(false);
+  }, 10000);
+});
+
+onUnmounted(() => {
+  if (refreshTimer) window.clearInterval(refreshTimer);
+});
 </script>
 
 <style scoped>

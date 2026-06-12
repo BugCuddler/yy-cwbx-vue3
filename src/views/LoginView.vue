@@ -45,18 +45,31 @@ import { ElMessage } from 'element-plus';
 import { LockKeyhole, ScanLine, ShieldCheck, User, Workflow } from 'lucide-vue-next';
 import { mockApi } from '@/data/mock';
 import { useAuthStore } from '@/stores/auth';
+import type { RoleCode } from '@/types';
 import { roleLabels } from '@/utils/constants';
 
 const auth = useAuthStore();
 const router = useRouter();
 const route = useRoute();
+const isRealBackend = import.meta.env.VITE_USE_MOCK === 'false';
+
+interface DemoUser {
+  username: string;
+  realName: string;
+  roles: RoleCode[];
+}
 
 const form = reactive({
-  username: 'employee',
+  username: isRealBackend ? 'zhangsan' : 'employee',
   password: '123456',
 });
 
-const demoUsers = mockApi.demoUsers();
+const demoUsers: DemoUser[] = isRealBackend
+  ? [
+      { username: 'zhangsan', realName: '张三', roles: ['employee'] },
+      { username: 'admin', realName: '系统管理员', roles: ['admin'] },
+    ]
+  : mockApi.demoUsers();
 
 async function submit() {
   await auth.login(form.username, form.password);

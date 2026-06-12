@@ -17,11 +17,15 @@ http.interceptors.request.use((config) => {
     config.headers[tokenName] = tokenPrefix && !tokenValue.startsWith(`${tokenPrefix} `) ? `${tokenPrefix} ${tokenValue}` : tokenValue;
   }
   if (userRaw) {
-    const user = JSON.parse(userRaw);
-    config.headers['login-user-id'] = user.userId;
-    config.headers['login-username'] = user.username;
-    config.headers['login-role-code'] = user.roles?.[0];
-    config.headers['login-department-id'] = user.departmentId;
+    try {
+      const user = JSON.parse(userRaw);
+      if (user.userId) config.headers['login-user-id'] = user.userId;
+      if (user.username) config.headers['login-username'] = user.username;
+      if (user.roles?.[0]) config.headers['login-role-code'] = user.roles[0];
+      if (user.departmentId) config.headers['login-department-id'] = user.departmentId;
+    } catch {
+      localStorage.removeItem('yy-cwbx-user');
+    }
   }
   return config;
 });

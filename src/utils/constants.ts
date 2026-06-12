@@ -38,8 +38,8 @@ export const riskLabels = {
 export const paymentMethods = ['银行转账', '企业网银', '现金', '支付宝', '微信'];
 
 export const defaultAccounts = [
-  { id: 1, label: '张三 / 招商银行 / 6222 **** 1888' },
-  { id: 2, label: '普通员工 / 工商银行 / 6217 **** 8866' },
+  { id: 1, label: '普通员工 / 中国工商银行 / 6222 **** 0000' },
+  { id: 2, label: '部门负责人 / 中国建设银行 / 6222 **** 0001' },
   { id: 3, label: '财务备用金 / 建设银行 / 6217 **** 0033' },
 ];
 

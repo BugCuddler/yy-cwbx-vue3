@@ -258,12 +258,23 @@ const attachments = ref<Attachment[]>([]);
 const ocrResults = ref<OcrRecord[]>([]);
 const aiReview = ref<AiReviewRecord>();
 
+function defaultPaymentAccountId() {
+  if (auth.user?.userId === 7) return 1;
+  if (auth.user?.userId === 4) return 2;
+  return undefined;
+}
+
+function accountSnapshot(accountId?: number) {
+  return defaultAccounts.find((item) => item.id === accountId)?.label;
+}
+
+const initialPaymentAccountId = defaultPaymentAccountId();
 const form = reactive<Partial<Reimbursement> & { details: ReimbursementDetailItem[] }>({
   title: '',
   departmentId: auth.user?.departmentId,
   expenseTypeId: 1,
-  paymentAccountId: 2,
-  payeeAccountSnapshot: defaultAccounts[1].label,
+  paymentAccountId: initialPaymentAccountId,
+  payeeAccountSnapshot: accountSnapshot(initialPaymentAccountId),
   expenseDate: new Date().toISOString().slice(0, 10),
   reason: '',
   status: 0,
@@ -312,10 +323,10 @@ const submitChecks = computed<SubmitCheck[]>(() => {
     {
       key: 'account',
       title: '收款账户',
-      description: form.payeeAccountSnapshot || '请选择收款账户',
+      description: form.payeeAccountSnapshot || '未选择收款账户，后续付款登记时财务需人工补录',
       passed: Boolean(form.paymentAccountId && form.payeeAccountSnapshot),
-      blocking: true,
-      level: 'danger',
+      blocking: false,
+      level: 'warning',
     },
     {
       key: 'invoice',
@@ -360,7 +371,7 @@ const formCompleteness = computed(() => {
 });
 
 function syncAccount() {
-  form.payeeAccountSnapshot = defaultAccounts.find((item) => item.id === form.paymentAccountId)?.label;
+  form.payeeAccountSnapshot = accountSnapshot(form.paymentAccountId);
 }
 
 function addDetail() {
@@ -371,6 +382,24 @@ async function loadMeta() {
   const [types, depts] = await Promise.all([reimbursementApi.types(), systemApi.departments()]);
   expenseTypes.value = types;
   departments.value = depts;
+  if (!form.departmentId) {
+    form.departmentId = auth.user?.departmentId ?? depts[0]?.id;
+  }
+}
+
+async function ensureDepartmentId() {
+  if (form.departmentId) return true;
+  try {
+    await auth.refreshUser();
+  } catch {
+    // 页面保存前会给出明确提示。
+  }
+  form.departmentId = auth.user?.departmentId ?? departments.value[0]?.id;
+  if (!form.departmentId) {
+    ElMessage.warning('当前用户缺少部门ID，请先维护所属部门');
+    return false;
+  }
+  return true;
 }
 
 async function loadDetail() {
@@ -386,10 +415,16 @@ async function saveDraft() {
     ElMessage.warning('当前状态不能修改草稿');
     return;
   }
+  if (!(await ensureDepartmentId())) return;
   saving.value = true;
   try {
     const id = await reimbursementApi.saveDraft({ ...form, totalAmount: totalAmount.value, details: form.details }, auth.user ?? undefined);
     form.id = Number(id);
+    const attachmentIds = attachments.value.map((item) => item.id).filter(Boolean);
+    if (attachmentIds.length) {
+      await reimbursementApi.relateAttachments({ reimbursementId: Number(id), attachmentIds });
+      attachments.value = attachments.value.map((item) => ({ ...item, businessId: Number(id), businessType: 'reimbursement' }));
+    }
     ElMessage.success('草稿已保存');
     await router.replace(`/reimbursements/${id}`);
   } finally {
@@ -409,6 +444,7 @@ async function submit() {
   if (!form.id) {
     await saveDraft();
   }
+  if (!form.id) return;
   if (ruleWarnings.value.length) {
     await ElMessageBox.confirm(`还有 ${ruleWarnings.value.length} 条提交提醒，确认已人工核对并继续提交？`, '提交提醒');
   }
@@ -444,17 +480,26 @@ async function autoFill() {
     ElMessage.warning('当前状态不能使用 AI 填表改写内容');
     return;
   }
-  const result = await aiApi.autoFill({ attachmentIds: attachments.value.map((item) => item.id) }, auth.user ?? undefined);
+  if (!(await ensureDepartmentId())) return;
+  const result = await aiApi.autoFill(
+    {
+      attachmentIds: attachments.value.map((item) => item.id),
+      departmentId: form.departmentId,
+      paymentAccountId: form.paymentAccountId,
+      projectId: form.projectId,
+    },
+    auth.user ?? undefined,
+  );
   const reimbursement = result.reimbursement;
   form.title = reimbursement.title;
   form.departmentId = reimbursement.departmentId;
   form.expenseTypeId = reimbursement.expenseTypeId;
-  form.paymentAccountId = reimbursement.paymentAccountId;
+  form.paymentAccountId = reimbursement.paymentAccountId ?? form.paymentAccountId;
   form.expenseDate = reimbursement.expenseDate;
   form.reason = reimbursement.reason;
   form.aiFillFlag = 1;
   syncAccount();
-  form.details = reimbursement.items.map((item: ReimbursementDetailItem) => ({ ...item, aiSourceFlag: 1 }));
+  form.details = (reimbursement.items ?? []).map((item: ReimbursementDetailItem) => ({ ...item, aiSourceFlag: 1 }));
   ElMessage.success('已根据 AI 结果填充表单，请人工确认后保存或提交');
 }
 

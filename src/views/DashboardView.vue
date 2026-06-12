@@ -207,6 +207,8 @@ async function loadDashboard() {
     tasks.push(
       approvalApi.page({ pageNo: 1, pageSize: 1 }, auth.user ?? undefined).then((page) => {
         approvalTodo.value = Number(page.total ?? 0);
+      }).catch(() => {
+        approvalTodo.value = 0;
       }),
     );
   }
@@ -214,6 +216,8 @@ async function loadDashboard() {
     tasks.push(
       financeApi.auditPage({ pageNo: 1, pageSize: 1 }).then((page) => {
         financeTodo.value = Number(page.total ?? 0);
+      }).catch(() => {
+        financeTodo.value = 0;
       }),
     );
   }
@@ -221,6 +225,8 @@ async function loadDashboard() {
     tasks.push(
       financeApi.paymentTodo({ pageNo: 1, pageSize: 1 }).then((page) => {
         paymentTodo.value = Number(page.total ?? 0);
+      }).catch(() => {
+        paymentTodo.value = 0;
       }),
     );
   }
